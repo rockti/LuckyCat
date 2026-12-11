@@ -93,10 +93,23 @@ static VOID CALLBACK TimerCallbackFunc(UINT uTimerID, UINT uMsg, DWORD_PTR dwUse
 
 void TimerCallback::Callback() {
 	if (IsSGE(m_orderInfo[0]->Exchange)) {
-		m_connection->InsertOrder(*m_orderInfo[0]);			// 交易前置
-		m_connection->InsertExOrder(*m_orderInfo[0]);		// 行情前置
-		m_connection->InsertOrder(*m_orderInfo[0]);			// 交易前置
-		m_pTimer->MaxLoopCnts -= 3;
+		// 先试试效果 
+		if (m_pTimer->MaxLoopCnts > 200) {
+			if (m_isTrade) {
+				m_connection->InsertOrder(*m_orderInfo[0]);
+			}
+			else {
+				m_connection->InsertExOrder(*m_orderInfo[0]);
+			}
+			m_isTrade = !m_isTrade;
+			m_pTimer->MaxLoopCnts -= 1;
+		}
+		else {
+			m_connection->InsertExOrder(*m_orderInfo[0]);		// 行情前置
+			m_connection->InsertOrder(*m_orderInfo[0]);			// 交易前置
+			m_connection->InsertExOrder(*m_orderInfo[0]);		// 行情前置
+			m_pTimer->MaxLoopCnts -= 3;
+		}
 
 		if (nullptr != m_orderInfo[1]) {
 			m_connection->InsertOrder(*m_orderInfo[1]);

@@ -12,7 +12,7 @@ typedef boost::container::deque_options<boost::container::block_size<128u>>::typ
 template<class T>
 using Deque = boost::container::deque<T, void, block_128_option_t>;
 
-int const MAX_SAFE_HANDLER_COUNT = 10;
+int const MAX_SAFE_HANDLER_COUNT = 12;
 struct Socket {
 	int socket;
 };
