@@ -111,18 +111,19 @@ int HFTConnection::InsertMultiOrders(OrderInfo const* orders[]) {
 			m_orderSet[i].OrderVolume = orders[i]->Quantity;
 			m_orderSet[i].OrderRef = LocalIdACC::NextNormal();
 			m_orderSet[i].YDOrderFlag = YD_YOF_Normal;
-			m_orderSet[i].ConnectionSelectionType = YD_CS_Any;
-			m_orderSet[i].ConnectionID = 0;
+			m_orderSet[i].ConnectionSelectionType = YD_CS_Fixed;
+			m_orderSet[i].ConnectionID = i;
 		}
 
 		m_isOrderReady = true;
 		m_scorer.start(m_orderSet[0].OrderRef);
 		Log::Info(fmt::format("HFTConnection: Start to insertMultiOrders[{}], FirstLocalID[{}], ScoreBatches[{}], ProbeBatchesRemaining[{}]"
 			, m_frontCnts, m_orderSet[0].OrderRef, m_scoreBatchCnts, m_probeBatchesRemaining));
-	}	// Timer启动后的首批报单：YD_CS_Any
+	}	// Timer启动后的首批报单：不能用YD_CS_Any
 	else if (m_probeBatchesRemaining > 0) {
 		for (uint32_t i = 0; i < m_frontCnts; ++i) {
 			m_orderSet[i].OrderRef = LocalIdACC::NextNormal();
+			m_orderSet[i].ConnectionID = i;
 		}
 		--m_probeBatchesRemaining;
 	}	// 打分批次报单
@@ -132,7 +133,7 @@ int HFTConnection::InsertMultiOrders(OrderInfo const* orders[]) {
 		}	// 等待评分，结果出来之前不再发委托
 		
 		if (!m_rankedFrontReady) {
-			constexpr std::size_t dropWorst = 0;	// 淘汰最差的前置
+			constexpr std::size_t dropWorst = 2;	// 淘汰2个得分最低的前置（最差一个是0号前置）
 			m_rankedFront = m_scorer.select_rankRange(0, m_frontCnts - 1 - dropWorst);
 			m_nextRankIndex = 0;
 			m_rankedFrontReady = true;
@@ -142,14 +143,15 @@ int HFTConnection::InsertMultiOrders(OrderInfo const* orders[]) {
 		}	// 评分完成后缓存一次前置名次
 
 		const std::size_t total = m_rankedFront.size();
-
 		if (m_nextRankIndex >= total) {
 			m_nextRankIndex = 0;
-		}		
+		}
+
+		uint32_t connectionID = m_rankedFront[m_nextRankIndex];
 		auto& order1 = m_orderSet[0];
 		m_orderSet[0].OrderRef = LocalIdACC::NextNormal();
-		m_orderSet[0].ConnectionSelectionType = YD_CS_Prefered;
-		m_orderSet[0].ConnectionID = m_rankedFront[m_nextRankIndex];	
+		m_orderSet[0].ConnectionSelectionType = YD_CS_Fixed;
+		m_orderSet[0].ConnectionID = connectionID;
 		Log::Info(fmt::format("HFTConnection: Pick ConnectionID[{:d}], LocalID[{}]", m_orderSet[0].ConnectionID, m_orderSet[0].OrderRef));
 		if (!m_pTraderApi->insertOrder(&order1, m_instruments[0])) {
 			Log::Error("HFTConnection: insertOrder send failed!");
@@ -171,7 +173,6 @@ int HFTConnection::InsertMultiOrders(OrderInfo const* orders[]) {
 // 			return 0;
 // 		}
 // 		m_nextRankIndex = (m_nextRankIndex + 1) % total;
-
 
 		return 1;
 	}	// 打分完成后的报单，改成单笔超高频次

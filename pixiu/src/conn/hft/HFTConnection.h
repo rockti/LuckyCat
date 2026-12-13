@@ -81,7 +81,9 @@ public:
 
 		const uint32_t rank = m_batchReceived[batchID]++;
 		const uint32_t points = m_frontCnt - rank;
-		m_scores[connectionID] += points;
+		if (0 != connectionID) {
+			m_scores[connectionID] += points;
+		}	// 0号前置不得分
 
 		if (rank == m_frontCnt - 1) {
 			if (++m_completedBatch == m_batchCnt) {
@@ -118,7 +120,7 @@ public:
 				if (m_scores[lhs] != m_scores[rhs]) {
 					return m_scores[lhs] > m_scores[rhs];
 				}
-				return lhs < rhs;
+				return lhs > rhs;	// 分数相同时大ID在前
 			});
 
 		if (firstIndex >= candidates.size()) {
@@ -182,8 +184,8 @@ private:
 	ConnPublisher& m_publisher;
 	bool m_isMulticast = true;
 
-	uint32_t m_frontCnts = 9;		// 上联席位数
-	uint32_t m_scoreBatchCnts = 2;	// 评分批次数
+	uint32_t m_frontCnts = 10;		// 上联席位数
+	uint32_t m_scoreBatchCnts = 3;	// 评分批次数
 	uint32_t m_probeBatchesRemaining = 0;
 	uint32_t m_orderCnts = 0;
 

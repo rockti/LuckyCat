@@ -34,6 +34,10 @@ static VOID CALLBACK TimerCallbackFunc(UINT uTimerID, UINT uMsg, DWORD_PTR dwUse
 		const double startHz = 1'000'000.0 / awakePeriodUs;	// 起始频率
 		const double maxHz = 1'000'000.0 / targetPeriodUs;	// 最高频率
 
+		constexpr uint32_t kBreathEvery = 8;		// 前置循环一轮喘口气
+		constexpr uint32_t kBreathPeriodUs = 490;	// 频率高于490微秒喘气(不影响SGE499频率)
+		uint32_t loopCounter = 0;
+
 		LARGE_INTEGER begin{};
 		LARGE_INTEGER end{};
 		LARGE_INTEGER frequency{};
@@ -64,6 +68,14 @@ static VOID CALLBACK TimerCallbackFunc(UINT uTimerID, UINT uMsg, DWORD_PTR dwUse
 					periodUs = targetPeriodUs;	// 达到最高频率
 				}				
 			}
+			
+			if (periodUs < kBreathPeriodUs) {
+				if (loopCounter > 0 && loopCounter % kBreathEvery == 0) {
+					periodUs = 500;	// 喘气时长500us
+					Log::Info(fmt::format("TimerCallbackFunc: breath[{}], breathPeriod[{}]", kBreathPeriodUs, kBreathEvery));
+				}
+			}	// 加入透气逻辑，防止资金不足
+			++loopCounter;
 
 			const int64_t periodTicks = (static_cast<int64_t>(periodUs) * frequency.QuadPart + 999'999) / 1'000'000;				
 			while (false == g_breakTag.load(std::memory_order_relaxed)) {
