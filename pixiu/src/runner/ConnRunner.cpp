@@ -93,27 +93,31 @@ static VOID CALLBACK TimerCallbackFunc(UINT uTimerID, UINT uMsg, DWORD_PTR dwUse
 
 void TimerCallback::Callback() {
 	if (IsSGE(m_orderInfo[0]->Exchange)) {
-		// 先试试效果 
 		if (m_pTimer->MaxLoopCnts > 200) {
-			if (m_isTrade) {
-				m_connection->InsertOrder(*m_orderInfo[0]);
-			}
-			else {
+			if (m_isSwitch) {
 				m_connection->InsertExOrder(*m_orderInfo[0]);
 			}
-			m_isTrade = !m_isTrade;
+			else {
+				m_connection->InsertOrder(*m_orderInfo[0]);
+			}
+			m_isSwitch = !m_isSwitch;
 			m_pTimer->MaxLoopCnts -= 1;
-		}
+		}	// 试探单发20ms,占10单流量
+		else if (m_pTimer->MaxLoopCnts > 142) {
+			m_connection->InsertExOrder(*m_orderInfo[0]);
+			m_connection->InsertOrder(*m_orderInfo[0]);
+			m_pTimer->MaxLoopCnts -= 2;
+		}	// 满频单发29ms,占58单流量
 		else {
-			m_connection->InsertExOrder(*m_orderInfo[0]);		// 行情前置
-			m_connection->InsertOrder(*m_orderInfo[0]);			// 交易前置
-			m_connection->InsertExOrder(*m_orderInfo[0]);		// 行情前置
+			m_connection->InsertExOrder(*m_orderInfo[0]);
+			m_connection->InsertOrder(*m_orderInfo[0]);
+			m_connection->InsertExOrder(*m_orderInfo[0]);
 			m_pTimer->MaxLoopCnts -= 3;
-		}
+		}	// 超频单发8ms,占最后32单流量
 
 		if (nullptr != m_orderInfo[1]) {
-			m_connection->InsertOrder(*m_orderInfo[1]);
 			m_connection->InsertExOrder(*m_orderInfo[1]);
+			m_connection->InsertOrder(*m_orderInfo[1]);
 			m_pTimer->MaxLoopCnts -= 2;
 		}
 	}

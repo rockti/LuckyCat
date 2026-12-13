@@ -57,7 +57,7 @@ private:
 		}
 	}
 private:
-	bool m_isTrade = false;
+	bool m_isSwitch = false;
 	TriggerTimer* m_pTimer;
 	ExchangeConn* m_connection;
 	const OrderInfo* m_orderInfo[16] = { nullptr };		// 易达接口限制：最多一次发送16笔委托
