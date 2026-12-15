@@ -17,7 +17,7 @@ static VOID CALLBACK TimerCallbackFunc(UINT uTimerID, UINT uMsg, DWORD_PTR dwUse
 	TriggerTimer* timerPtr = parameter->GetTimerPtr();
 
 	if (g_breakTag.load(std::memory_order_relaxed)) {
-		parameter->RestetOrderSet();
+		parameter->ResetOrderSet();
 		return;
 	}
 	
@@ -34,20 +34,41 @@ static VOID CALLBACK TimerCallbackFunc(UINT uTimerID, UINT uMsg, DWORD_PTR dwUse
 		const double startHz = 1'000'000.0 / awakePeriodUs;	// 起始频率
 		const double maxHz = 1'000'000.0 / targetPeriodUs;	// 最高频率
 
-		constexpr uint32_t kBreathEvery = 8;		// 前置循环一轮喘口气
-		constexpr uint32_t kBreathPeriodUs = 490;	// 频率高于490微秒喘气(不影响SGE499频率)
-		uint32_t loopCounter = 0;
+		constexpr uint32_t kBreathEvery = 8;
+		constexpr uint32_t kBreathPeriodUs = 480;
+
+		// 缓存 QPC 频率，避免每次回调系统调用
+		static const LONGLONG kFreq = [] {
+			LARGE_INTEGER f{};
+			QueryPerformanceFrequency(&f);
+			return f.QuadPart;
+		}();
+
+		const auto toTicks = [](uint32_t periodUs) -> int64_t {
+			return (static_cast<int64_t>(periodUs) * kFreq + 999'999) / 1'000'000;
+		};
+
+		const int64_t targetPeriodTicks = toTicks(targetPeriodUs);
+		const int64_t breathPeriodTicks = toTicks(kBreathPeriodUs);
+		const bool breathEnabled = (targetPeriodUs < kBreathPeriodUs);
+
+		// 预计算ramp各档periodUs，循环内直接查表
+		uint32_t rampSteps = 0;
+		uint32_t completedRampSteps = 0;
+		std::vector<uint32_t> rampPeriods;
+		if (isAwakeTimer) {
+			rampSteps = timerPtr->AwakeCnts > 0 ? static_cast<uint32_t>(timerPtr->AwakeCnts) : 0;			
+			rampPeriods.resize(rampSteps);
+			for (uint32_t i = 0; i + 1 < rampSteps; ++i) {
+				const double ratio = static_cast<double>(i) / (rampSteps - 1);
+				const double currentHz = startHz + (maxHz - startHz) * ratio;
+				rampPeriods[i] = static_cast<uint32_t>(std::ceil(1'000'000.0 / currentHz));
+			}
+			rampPeriods[rampSteps - 1] = targetPeriodUs;			
+		}
 
 		LARGE_INTEGER begin{};
 		LARGE_INTEGER end{};
-		LARGE_INTEGER frequency{};
-		QueryPerformanceFrequency(&frequency);
-
-		uint32_t rampSteps = 0;
-		uint32_t completedRampSteps = 0;
-		if (isAwakeTimer) {
-			rampSteps = timerPtr->AwakeCnts > 0 ? static_cast<uint32_t>(timerPtr->AwakeCnts) : 0;
-		}
 
 		if (timerPtr->MaxLoopCnts > 0 && !g_breakTag.load(std::memory_order_relaxed)) {
 			const auto beforeCnts = timerPtr->MaxLoopCnts;
@@ -56,51 +77,63 @@ static VOID CALLBACK TimerCallbackFunc(UINT uTimerID, UINT uMsg, DWORD_PTR dwUse
 				++completedRampSteps;
 			}
 			QueryPerformanceCounter(&begin);
-		}	// 触发Timer立即调用一次，然后开始计算下一次间隔。
+		}	// 触发Timer立即调用一次，然后开始计算下一次间隔
 
-		while (timerPtr->MaxLoopCnts > 0 && false == g_breakTag.load(std::memory_order_relaxed)) {
-			uint32_t periodUs = targetPeriodUs;
-			if (isAwakeTimer && completedRampSteps < rampSteps) {				
-				const double ratio = static_cast<double>(completedRampSteps) / (rampSteps - 1);
-				const double currentHz = startHz + (maxHz - startHz) * ratio;			// 频率递增
-				periodUs = static_cast<uint32_t>(std::ceil(1'000'000.0 / currentHz));	// 向上取整
-				if (completedRampSteps == rampSteps - 1) {
-					periodUs = targetPeriodUs;	// 达到最高频率
-				}				
-			}
-			
-			if (periodUs < kBreathPeriodUs) {
-				if (loopCounter > 0 && loopCounter % kBreathEvery == 0) {
-					periodUs = 500;	// 喘气时长500us
-					Log::Info(fmt::format("TimerCallbackFunc: breath[{}], breathPeriod[{}]", kBreathPeriodUs, kBreathEvery));
+		// ---- ramp 阶段：频率递增，不呼吸 ----
+		if (isAwakeTimer && rampSteps > 1) {
+			while (completedRampSteps < rampSteps && timerPtr->MaxLoopCnts > 0 && !g_breakTag.load(std::memory_order_relaxed)) {
+				const uint32_t periodUs = rampPeriods[completedRampSteps];
+				const int64_t periodTicks = toTicks(periodUs);
+
+				while (!g_breakTag.load(std::memory_order_relaxed)) {
+					QueryPerformanceCounter(&end);
+					if (end.QuadPart - begin.QuadPart >= periodTicks) break;
+					_mm_pause();
 				}
-			}	// 加入透气逻辑，防止资金不足
-			++loopCounter;
+				if (g_breakTag.load(std::memory_order_relaxed)) break;
 
-			const int64_t periodTicks = (static_cast<int64_t>(periodUs) * frequency.QuadPart + 999'999) / 1'000'000;				
-			while (false == g_breakTag.load(std::memory_order_relaxed)) {
-				QueryPerformanceCounter(&end);
-				if (end.QuadPart - begin.QuadPart >= periodTicks) {
-					break;
+				const auto beforeCnts = timerPtr->MaxLoopCnts;
+				parameter->Callback();
+				if (timerPtr->MaxLoopCnts < beforeCnts && completedRampSteps < rampSteps) {
+					++completedRampSteps;
+					Log::Info(fmt::format("TimerCallbackFunc: callback running, remainCnts[{}] periodTicks[{}]", timerPtr->MaxLoopCnts, periodTicks));
 				}
-			}	// 计时循环
-
-			if (g_breakTag.load(std::memory_order_relaxed)) {
-				break;
+				QueryPerformanceCounter(&begin);
 			}
-
-			const auto beforeCnts = timerPtr->MaxLoopCnts;
-			parameter->Callback();
-			if (isAwakeTimer && timerPtr->MaxLoopCnts < beforeCnts/*发送成功*/ && completedRampSteps < rampSteps/*次数未到*/) {
-				++completedRampSteps;
-				Log::Info(fmt::format("TimerCallbackFunc: callback running, remainCnts[{}] periodTicks[{}]", timerPtr->MaxLoopCnts, periodTicks));
-			}
-			QueryPerformanceCounter(&begin);
 		}
-		g_breakTag.store(true, std::memory_order_relaxed);	// MaxLoopCnts
+
+		// ---- 稳态阶段：targetPeriodUs + 呼吸 ----
+		uint32_t successCounter = 0;
+		while (timerPtr->MaxLoopCnts > 0 && !g_breakTag.load(std::memory_order_relaxed)) {
+			int64_t periodTicks = targetPeriodTicks;
+			bool breathPending = false;
+
+			if (breathEnabled && successCounter > 0 && successCounter % kBreathEvery == 0) {
+				Log::Info(fmt::format("TimerCallbackFunc: callback breath, loopCounter[{}]", successCounter));
+				periodTicks = breathPeriodTicks;
+				breathPending = true;
+			}
+
+			while (!g_breakTag.load(std::memory_order_relaxed)) {
+				QueryPerformanceCounter(&end);
+				if (end.QuadPart - begin.QuadPart >= periodTicks) break;
+				_mm_pause();
+			}
+			if (g_breakTag.load(std::memory_order_relaxed)) break;
+
+			parameter->Callback();
+			++successCounter;
+			QueryPerformanceCounter(&begin);
+
+			if (breathPending) {
+				successCounter = 0;
+			}
+		}
+
+		g_breakTag.store(true, std::memory_order_relaxed);
 		Log::Info(fmt::format("ConnRunnerHandler: callback stop, remainCnts[{}]", timerPtr->MaxLoopCnts));
 	}
-	parameter->RestetOrderSet();
+	parameter->ResetOrderSet();
 }
 
 void TimerCallback::Callback() {
@@ -138,7 +171,7 @@ void TimerCallback::Callback() {
 	}
 }
 
-void TimerCallback::RestetOrderSet() {
+void TimerCallback::ResetOrderSet() {
 	m_connection->ResetOrderSet();
 }
 

@@ -31,7 +31,7 @@ public:
 	}
 	TriggerTimer* GetTimerPtr() const { return m_pTimer; }
 	void Callback();
-	void RestetOrderSet();
+	void ResetOrderSet();
 private:
 	void Init(OrderInfo* pInfo1, OrderInfo* pInfo2) {
 		if (nullptr != pInfo2) {
