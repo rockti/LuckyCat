@@ -56,8 +56,7 @@ private:
 			std::fill(m_orderInfo, m_orderInfo + 15, pInfo1);
 		}
 	}
-private:
-	bool m_isSwitch = false;
+private:	
 	TriggerTimer* m_pTimer;
 	ExchangeConn* m_connection;
 	const OrderInfo* m_orderInfo[16] = { nullptr };		// 易达接口限制：最多一次发送16笔委托
