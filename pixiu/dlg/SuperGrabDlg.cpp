@@ -21,7 +21,7 @@ IMPLEMENT_DYNAMIC(SuperGrabDlg, CDialogEx)
 using namespace tg::grab;
 SuperGrabDlg::SuperGrabDlg(CWnd* pParent /*=nullptr*/)
 	: CDialogEx(IDD_TG_GRAB_DLG, pParent)
-	, m_notifyColumn(0), m_arguments{ GBOrder{ 0 }, GBOrder{}/*默认值是INVALID*/, m_startTime, 500/*SGE委托间隔*/, 2000/*起始频率*/, 20/*预热单量*/, 220} {
+	, m_notifyColumn(0), m_arguments{ GBOrder{ 0 }, GBOrder{}/*默认值是INVALID*/, m_startTime, 500/*SGE委托间隔*/, 1500/*起始频率*/, 20/*预热单量*/, 220} {
 // 	, m_notifyColumn(0), m_arguments{ GBOrder{ 0 }, GBOrder{}/*默认值是INVALID*/, m_startTime, 250/*CFFEX委托间隔*/, 2500/*起始频率*/, 20/*预热单量*/, 350} {
 // 	, m_notifyColumn(0), m_arguments{ GBOrder{ 0 }, GBOrder{}/*默认值是INVALID*/, m_startTime, 200/*SHFE委托间隔*/, 2500/*起始频率*/, 20/*预热醒单量*/, 220 } {
 	::GetLocalTime(&m_startTime);

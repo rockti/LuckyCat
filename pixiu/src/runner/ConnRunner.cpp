@@ -139,25 +139,19 @@ static VOID CALLBACK TimerCallbackFunc(UINT uTimerID, UINT uMsg, DWORD_PTR dwUse
 void TimerCallback::Callback() {
 	if (IsSGE(m_orderInfo[0]->Exchange)) {
 		if (m_pTimer->MaxLoopCnts > 200) {
-			m_connection->InsertOrder(*m_orderInfo[0]);
+			m_connection->InsertExOrder(*m_orderInfo[0]);
 			m_pTimer->MaxLoopCnts -= 1;
-		}	// 试探单发20ms,130占20单流量
-		else if (m_pTimer->MaxLoopCnts > 80) {
-			m_connection->InsertExOrder(*m_orderInfo[0]);
-			m_connection->InsertOrder(*m_orderInfo[0]);
-			m_pTimer->MaxLoopCnts -= 2;
-		}	// 满频单发30ms,各占60单流量
+		}	// 试探单发20ms,行情前置占20单流量
 		else {
-			m_connection->InsertExOrder(*m_orderInfo[0]);
 			m_connection->InsertOrder(*m_orderInfo[0]);
 			m_connection->InsertExOrder(*m_orderInfo[0]);
-			m_pTimer->MaxLoopCnts -= 3;
-		}	// 超频单发10ms,占最后40单流量
-
-		if (nullptr != m_orderInfo[1]) {
-			m_connection->InsertExOrder(*m_orderInfo[1]);
-			m_connection->InsertOrder(*m_orderInfo[1]);
 			m_pTimer->MaxLoopCnts -= 2;
+
+			if (nullptr != m_orderInfo[1]) {
+				m_connection->InsertOrder(*m_orderInfo[1]);
+				m_connection->InsertExOrder(*m_orderInfo[1]);
+				m_pTimer->MaxLoopCnts -= 2;
+			}
 		}
 	}
 	else {
